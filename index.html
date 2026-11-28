@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="ejercicios-db.js"></script>
 <style>
   :root{
     --bg: #17181a;
@@ -883,10 +884,32 @@ function refreshSyncBanner(){
   }
 }
 
+// The 15 muscle groups of the trainer's exercise database, in its order. Keys kept from
+// before where the group is the same, so earlier logs keep their group.
 const MUSCLES = {
-  cuadriceps:"Cuádriceps", isquios:"Isquios", gluteo:"Glúteo", pecho:"Pecho", espalda:"Espalda",
-  hombro:"Hombro", biceps:"Bíceps", triceps:"Tríceps", core:"Core / abdominales", gemelos:"Gemelos"
+  pecho:"Pectoral", espalda:"Espalda", trapecio:"Trapecio",
+  deltoides_post:"Deltoides posterior", deltoides_lat:"Deltoides lateral", deltoides_ant:"Deltoides anterior",
+  triceps:"Tríceps", biceps:"Bíceps", antebrazo:"Antebrazo", abdomen:"Abdomen",
+  gluteo:"Glúteo", cuadriceps:"Cuádriceps", isquios:"Isquiosurales", gemelos:"Gemelos", aductores:"Aductores"
 };
+// Groups used before the database's ones: no longer offered, but still named on old entries.
+const OLD_MUSCLES = { hombro:"Hombro", core:"Core / abdominales" };
+function muscleLabel(m){ return MUSCLES[m] || OLD_MUSCLES[m] || m; }
+
+// Exercise name (lowercased) → { name, muscle } from the trainer's database
+// (EXERCISE_DB, ejercicios-db.js); muscle is null for the "accesorios" with no single group.
+const DB_EXERCISES = new Map();
+Object.entries(typeof EXERCISE_DB !== 'undefined' ? EXERCISE_DB : {}).forEach(([m, names])=>{
+  names.forEach(n=>{
+    const key = n.toLowerCase();
+    if(!DB_EXERCISES.has(key)) DB_EXERCISES.set(key, { name: n, muscle: MUSCLES[m] ? m : null });
+  });
+});
+// The database is the model for muscle groups: a routine exercise named as in it takes its group.
+ALL_DAY_ORDER.forEach(d=>DATA[d].strength.forEach(ex=>{
+  const hit = DB_EXERCISES.get(ex.name.toLowerCase());
+  if(hit && hit.muscle) ex.muscle = hit.muscle;
+}));
 
 function exerciseCatalog(){
   const map = new Map();
@@ -898,7 +921,10 @@ function exerciseCatalog(){
 
 function addExerciseFormHtml(idPrefix){
   const catalog = exerciseCatalog();
-  const datalistOptions = [...catalog.keys()].map(n=>`<option value="${escapeAttr(n)}">`).join('');
+  // Suggestions: the routine's exercises, then the whole trainer database.
+  const routineLower = new Set([...catalog.keys()].map(n=>n.toLowerCase()));
+  const suggestions = [...catalog.keys(), ...[...DB_EXERCISES.values()].map(e=>e.name).filter(n=>!routineLower.has(n.toLowerCase()))];
+  const datalistOptions = suggestions.map(n=>`<option value="${escapeAttr(n)}">`).join('');
   const muscleOptions = Object.entries(MUSCLES).map(([k,label])=>`<option value="${k}">${label}</option>`).join('');
   return `
     <div class="card" id="${idPrefix}-form">
@@ -998,8 +1024,11 @@ function wireAddExerciseForm(idPrefix, onSave, draftKey = idPrefix){
   renderSetRows();
 
   nameEl.addEventListener('input', ()=>{
-    const match = [...catalog.keys()].find(n => n.toLowerCase() === nameEl.value.trim().toLowerCase());
+    const typed = nameEl.value.trim().toLowerCase();
+    const match = [...catalog.keys()].find(n => n.toLowerCase() === typed);
+    const dbHit = DB_EXERCISES.get(typed);
     if(match){ muscleEl.value = catalog.get(match); muscleEl.disabled = true; }
+    else if(dbHit && dbHit.muscle){ muscleEl.value = dbHit.muscle; muscleEl.disabled = true; }
     else{ muscleEl.disabled = false; }
     syncMuscleListVisibility();
     showMsg('');
@@ -1182,7 +1211,7 @@ function weekPlanSumHtml(list, labels){
     onDay.forEach(r=>{ byMuscle[r.muscle] = (byMuscle[r.muscle]||0) + r.series; });
     const muscles = Object.entries(byMuscle)
       .sort((a,b)=>b[1]-a[1])
-      .map(([m,n])=>`${MUSCLES[m]||m} ${n}`).join(' · ');
+      .map(([m,n])=>`${muscleLabel(m)} ${n}`).join(' · ');
     return `<div class="prev-history"><b>${label}:</b> ${onDay.length} ejercicios · ${series} series<br>${muscles}</div>`;
   }).join('');
 }
@@ -1204,7 +1233,7 @@ function weekPlanRowHtml(ex, labels, i){
   return `
     <div class="hist-item-block">
       <div class="hist-item" style="align-items:center;">
-        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${MUSCLES[ex.muscle]||ex.muscle} · ${origin}</span></span>
+        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(ex.muscle)} · ${origin}</span></span>
         ${right}
       </div>
     </div>
@@ -1227,7 +1256,7 @@ async function renderEntrenador(token){
   const rows = [...grouped.values()].map(ex => `
     <div class="hist-item-block">
       <div class="hist-item">
-        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${MUSCLES[ex.muscle]||ex.muscle}</span></span>
+        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(ex.muscle)}</span></span>
         <span class="v">${fmtSets(ex.sets)}</span>
       </div>
     </div>
@@ -1381,7 +1410,7 @@ async function renderMain(){
   const customRows = (log.custom||[]).map(entry => `
     <div class="hist-item-block">
       <div class="hist-item">
-        <span class="n">${escapeAttr(entry.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${MUSCLES[entry.muscle]||entry.muscle}</span></span>
+        <span class="n">${escapeAttr(entry.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(entry.muscle)}</span></span>
         <span class="v">${(entry.sets||[]).map(s=>`${fmtKg(s.kg)||'-'}×${s.reps||'-'}`).join(', ')}</span>
       </div>
     </div>
@@ -1600,7 +1629,7 @@ async function renderHistory(token){
       // Exercises added on the fly (trainer session, or extras like abdominales on a normal day).
       (e.custom || []).forEach(entry => {
         const it = itemFor(entry.name, origin);
-        if(!it.muscle && entry.muscle) it.muscle = MUSCLES[entry.muscle] || entry.muscle;
+        if(!it.muscle && entry.muscle) it.muscle = muscleLabel(entry.muscle);
         it.sets.push(...(entry.sets || []));
       });
       if(e.cardio && (e.cardio.minutes || e.cardio.machine)){
