@@ -1694,21 +1694,23 @@ async function renderHistory(token){
       const key = name.trim().toLowerCase();
       if(!items.has(key)) items.set(key, { name: name.trim(), muscle: null, origins: [], sets: [], notes: [] });
       const it = items.get(key);
-      if(!it.origins.includes(origin)) it.origins.push(origin);
+      if(origin && !it.origins.includes(origin)) it.origins.push(origin);
       return it;
     };
     ordered.forEach(e => {
       const isTrainer = e.day === 'ENTRENADOR';
       const d = isTrainer ? null : DATA[e.day];
-      const origin = isTrainer ? 'Entrenador' : `${d.label} · ${d.sub}`;
+      // Only the trainer is marked: which routine day an exercise came from doesn't matter here.
+      const origin = isTrainer ? 'Entrenador' : null;
       // Legacy entries (pre-sets/reps/notes) only ever have a single kg per exercise in "weights".
       Object.entries(e.weights || {})
         .filter(([idx,val]) => val !== undefined && val !== null && val !== "")
-        .forEach(([idx,val]) => legacyRows.push(`<div class="hist-item-block"><div class="hist-item"><span class="n">${d.strength[idx] ? d.strength[idx].name : ('Ejercicio '+idx)} ${dim(origin)}</span><span class="v">${fmtKg(val)} kg</span></div></div>`));
+        .forEach(([idx,val]) => legacyRows.push(`<div class="hist-item-block"><div class="hist-item"><span class="n">${d.strength[idx] ? d.strength[idx].name : ('Ejercicio '+idx)} ${d.strength[idx] ? dim(muscleLabel(d.strength[idx].muscle)) : ''}</span><span class="v">${fmtKg(val)} kg</span></div></div>`));
       Object.entries(e.sets || {})
         .filter(([idx,arr]) => Array.isArray(arr) && arr.some(s => s && (s.kg || s.reps)))
         .forEach(([idx,arr]) => {
           const it = itemFor(d.strength[idx] ? d.strength[idx].name : ('Ejercicio '+idx), origin);
+          if(!it.muscle && d.strength[idx]) it.muscle = muscleLabel(d.strength[idx].muscle);
           it.sets.push(...arr);
           if(e.notes && e.notes[idx]) it.notes.push(e.notes[idx]);
         });
