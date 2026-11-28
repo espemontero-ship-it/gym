@@ -1201,6 +1201,33 @@ function dayLabelMap(substitutedDay){
 
 const PLAN_REMOVED = 'QUITAR';
 
+// Per muscle group: what Bloque 2 programs for a week (its 4 sessions) next to what this
+// week has — the plan's 3 days as they stand (removed ones left out) plus the trainer session.
+function weekMuscleTableHtml(list, trainerCustom){
+  const tally = () => ({ ex: 0, series: 0 });
+  const prog = {}, week = {};
+  const add = (bag, m, series) => { (bag[m] = bag[m] || tally()); bag[m].ex++; bag[m].series += series; };
+  DAY_ORDER.forEach(d=>DATA[d].strength.forEach(ex=>add(prog, ex.muscle, parseInt(ex.series,10)||1)));
+  list.filter(r => r.status === 'queda' && r.assignedTo !== PLAN_REMOVED).forEach(r=>add(week, r.muscle, r.series));
+  // A trainer exercise named as in the database counts under the database's group, even if it
+  // was logged under an older one (e.g. "Hombro" before the 15 groups).
+  (trainerCustom||[]).forEach(e=>{
+    const hit = DB_EXERCISES.get(e.name.trim().toLowerCase());
+    add(week, (hit && hit.muscle) || e.muscle, (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length);
+  });
+  const order = [...Object.keys(MUSCLES), ...Object.keys(OLD_MUSCLES)];
+  const muscles = [...new Set([...Object.keys(prog), ...Object.keys(week)])]
+    .sort((a,b)=> (order.indexOf(a)+1 || 99) - (order.indexOf(b)+1 || 99));
+  const cell = t => t ? `${t.ex} · ${t.series}` : '–';
+  const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td><td class="num">${cell(prog[m])}</td><td class="num">${cell(week[m])}</td></tr>`).join('');
+  return `
+    <div class="ex-name" style="font-size:14px;">Programación por músculo</div>
+    <table class="info-table">
+      <thead><tr><th>Músculo</th><th style="text-align:right;">Programado<br>ej · series</th><th style="text-align:right;">Esta semana<br>ej · series</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
 // Per-day totals of the plan as it stands (dropdown changes included, before saving):
 // exercises and series, then series per muscle group.
 function weekPlanSumHtml(list, labels){
@@ -1309,19 +1336,32 @@ async function renderEntrenador(token){
     const labels = dayLabelMap(savedPlan.substitutedDay);
     const stale = savedPlan.sig !== planSig(log.custom);
     resultEl.innerHTML = (stale ? '<div class="prev-history">Has añadido ejercicios después de calcular: pulsa Calcular otra vez para actualizar el reparto.</div>' : '')
+      + '<div id="plan-musculos" style="margin-top:10px;"></div>'
       + '<div id="plan-suma"></div>'
-      + savedPlan.list.map((ex,i)=>weekPlanRowHtml(ex, labels, i)).join('')
+      + '<div id="plan-filas"></div>'
       + '<button class="video-btn" type="button" id="btn-guardar-plan">Guardar cambios</button>';
 
     const edited = savedPlan.list.map(ex=>({ ...ex }));
     const sumaEl = document.getElementById('plan-suma');
-    sumaEl.innerHTML = weekPlanSumHtml(edited, labels);
-    resultEl.querySelectorAll('.plan-dest').forEach(sel=>{
-      sel.addEventListener('change', ()=>{
-        edited[Number(sel.dataset.i)].assignedTo = sel.value;
-        sumaEl.innerHTML = weekPlanSumHtml(edited, labels);
+    const filasEl = document.getElementById('plan-filas');
+    const musculosEl = document.getElementById('plan-musculos');
+    // Rows grouped by the day each exercise is on (Día 1, 2, 3), then the removed ones;
+    // re-sorted on every change so a reassigned exercise jumps to its new day.
+    const dayRank = d => { const keys = [...labels.keys()]; return keys.includes(d) ? keys.indexOf(d) : keys.length; };
+    const rowRank = ex => ex.status === 'mismo' ? dayRank(null) + 1 : dayRank(ex.assignedTo);
+    function renderPlanRows(){
+      const order = edited.map((ex,i)=>i).sort((a,b)=> rowRank(edited[a]) - rowRank(edited[b]) || a - b);
+      filasEl.innerHTML = order.map(i=>weekPlanRowHtml(edited[i], labels, i)).join('');
+      sumaEl.innerHTML = weekPlanSumHtml(edited, labels);
+      musculosEl.innerHTML = weekMuscleTableHtml(edited, log.custom);
+      filasEl.querySelectorAll('.plan-dest').forEach(sel=>{
+        sel.addEventListener('change', ()=>{
+          edited[Number(sel.dataset.i)].assignedTo = sel.value;
+          renderPlanRows();
+        });
       });
-    });
+    }
+    renderPlanRows();
     document.getElementById('btn-guardar-plan').addEventListener('click', async ()=>{
       const fresh = await getLog('ENTRENADOR', date);
       fresh.notes = fresh.notes || {};
