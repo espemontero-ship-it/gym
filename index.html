@@ -213,7 +213,7 @@
   /* Calcular's per-muscle table: 11 narrow columns, each group (Ej. + Ser.) split off by a line. */
   .muscle-table th, .muscle-table td{ padding:4px 2px; }
   .muscle-table th{ letter-spacing:0; }
-  .muscle-table td:first-child{ width:26%; word-break:break-word; }
+  .muscle-table td:first-child{ font-size:11.5px; }
   .muscle-table td.num, .muscle-table th:not(:first-child){ text-align:center !important; }
   .muscle-table .grp{ padding-left:5px; }
   .muscle-table .grp{ border-left:1px solid var(--line); }
@@ -1213,7 +1213,7 @@ const PLAN_REMOVED = 'QUITAR';
 // Also one column per day of the plan (Día 1/2/3), so the day totals live here too.
 function weekMuscleTableHtml(list, trainerCustom, labels){
   const tally = () => ({ ex: 0, series: 0 });
-  const prog = {}, week = {};
+  const prog = {}, week = {}, trainer = {};
   const days = [...labels.keys()];
   const byDay = Object.fromEntries(days.map(d=>[d, {}]));
   const add = (bag, m, series) => { (bag[m] = bag[m] || tally()); bag[m].ex++; bag[m].series += series; };
@@ -1226,7 +1226,10 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
   // was logged under an older one (e.g. "Hombro" before the 15 groups).
   (trainerCustom||[]).forEach(e=>{
     const hit = DB_EXERCISES.get(e.name.trim().toLowerCase());
-    add(week, (hit && hit.muscle) || e.muscle, (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length);
+    const m = (hit && hit.muscle) || e.muscle;
+    const series = (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length;
+    add(week, m, series);
+    add(trainer, m, series);
   });
   const muscles = [...new Set([...Object.keys(prog), ...Object.keys(week)])]
     .sort((a,b)=> muscleLabel(a).localeCompare(muscleLabel(b), 'es'));
@@ -1236,7 +1239,7 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
     return `<td class="num grp">${v(t && t.ex)}</td><td class="num">${v(t && t.series)}</td>`;
   };
   const total = bag => Object.values(bag).reduce((t,x)=>({ ex: t.ex + x.ex, series: t.series + x.series }), tally());
-  const groups = [{ label:'Progr.', bag: prog }, ...days.map(d=>({ label: labels.get(d), bag: byDay[d] })), { label:'Semana', bag: week }];
+  const groups = [{ label:'Progr.', bag: prog }, { label:'Entr.', bag: trainer }, ...days.map(d=>({ label: labels.get(d), bag: byDay[d] })), { label:'Semana', bag: week }];
   const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td>${groups.map(g=>pair(g.bag[m])).join('')}</tr>`).join('')
     + `<tr><td><b>Total</b></td>${groups.map(g=>pair(total(g.bag), true)).join('')}</tr>`;
   return `
