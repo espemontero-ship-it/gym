@@ -1239,7 +1239,7 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
     return `<td class="num grp">${v(t && t.ex)}</td><td class="num">${v(t && t.series)}</td>`;
   };
   const total = bag => Object.values(bag).reduce((t,x)=>({ ex: t.ex + x.ex, series: t.series + x.series }), tally());
-  const groups = [{ label:'Progr.', bag: prog }, { label:'Entr.', bag: trainer }, ...days.map(d=>({ label: labels.get(d), bag: byDay[d] })), { label:'Semana', bag: week }];
+  const groups = [{ label:'Entr.', bag: trainer }, ...days.map(d=>({ label: labels.get(d), bag: byDay[d] })), { label:'Semana', bag: week }, { label:'Progr.', bag: prog }];
   const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td>${groups.map(g=>pair(g.bag[m])).join('')}</tr>`).join('')
     + `<tr><td><b>Total</b></td>${groups.map(g=>pair(total(g.bag), true)).join('')}</tr>`;
   return `
