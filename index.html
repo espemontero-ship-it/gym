@@ -210,6 +210,13 @@
   .info-table td{ padding:5px 6px; border-bottom:1px solid var(--card-border); color:var(--ink); }
   .info-table tr:last-child td{ border-bottom:0; }
   .info-table td.num{ text-align:right; font-weight:700; }
+  /* Calcular's per-muscle table: 11 narrow columns, each group (Ej. + Ser.) split off by a line. */
+  .muscle-table th, .muscle-table td{ padding:4px 2px; }
+  .muscle-table th{ letter-spacing:0; }
+  .muscle-table td:first-child{ width:26%; word-break:break-word; }
+  .muscle-table td.num, .muscle-table th:not(:first-child){ text-align:center !important; }
+  .muscle-table .grp{ padding-left:5px; }
+  .muscle-table .grp{ border-left:1px solid var(--line); }
   .info-input{
     width:44px; background:transparent; border:1px solid var(--line); border-radius:6px; color:var(--ink);
     font-size:12.5px; font-weight:700; font-family:'Inter',sans-serif; text-align:right; padding:3px 4px;
@@ -1223,16 +1230,22 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
   });
   const muscles = [...new Set([...Object.keys(prog), ...Object.keys(week)])]
     .sort((a,b)=> muscleLabel(a).localeCompare(muscleLabel(b), 'es'));
-  const cell = t => t ? `${t.ex} · ${t.series}` : '–';
+  // Exercises and series in cells of their own: each group (Progr., Día N, Semana) is two columns.
+  const pair = (t, bold) => {
+    const v = n => t ? (bold ? `<b>${n}</b>` : n) : '–';
+    return `<td class="num grp">${v(t && t.ex)}</td><td class="num">${v(t && t.series)}</td>`;
+  };
   const total = bag => Object.values(bag).reduce((t,x)=>({ ex: t.ex + x.ex, series: t.series + x.series }), tally());
-  const cols = bagOf => [prog, ...days.map(d=>byDay[d]), week].map(bagOf);
-  const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td>${cols(b=>`<td class="num">${cell(b[m])}</td>`).join('')}</tr>`).join('')
-    + `<tr><td><b>Total</b></td>${cols(b=>`<td class="num"><b>${cell(total(b))}</b></td>`).join('')}</tr>`;
+  const groups = [{ label:'Progr.', bag: prog }, ...days.map(d=>({ label: labels.get(d), bag: byDay[d] })), { label:'Semana', bag: week }];
+  const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td>${groups.map(g=>pair(g.bag[m])).join('')}</tr>`).join('')
+    + `<tr><td><b>Total</b></td>${groups.map(g=>pair(total(g.bag), true)).join('')}</tr>`;
   return `
     <div class="ex-name" style="font-size:14px;">Programación por músculo</div>
-    <div class="prev-history" style="margin-top:2px;">Cada casilla: ejercicios · series</div>
-    <table class="info-table">
-      <thead><tr><th>Músculo</th><th style="text-align:right;">Progr.</th>${days.map(d=>`<th style="text-align:right;">${labels.get(d)}</th>`).join('')}<th style="text-align:right;">Semana</th></tr></thead>
+    <table class="info-table muscle-table">
+      <thead>
+        <tr><th></th>${groups.map(g=>`<th colspan="2" class="grp" style="text-align:center;">${g.label}</th>`).join('')}</tr>
+        <tr><th>Músculo</th>${groups.map(()=>`<th class="grp" style="text-align:right;">E</th><th style="text-align:right;">S</th>`).join('')}</tr>
+      </thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
