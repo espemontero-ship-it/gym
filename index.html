@@ -211,11 +211,14 @@
   .info-table tr:last-child td{ border-bottom:0; }
   .info-table td.num{ text-align:right; font-weight:700; }
   /* Calcular's per-muscle table: 11 narrow columns, each group (Ej. + Ser.) split off by a line. */
+  /* Fixed layout: the name column has its own width and every E/S column gets the same share. */
+  .muscle-table{ table-layout:fixed; }
+  .muscle-table col.mt-name{ width:84px; }
+  .muscle-table thead tr:first-child th{ font-size:10px; text-transform:none; padding:4px 0; overflow:hidden; white-space:nowrap; }
   .muscle-table th, .muscle-table td{ padding:4px 2px; }
   .muscle-table th{ letter-spacing:0; }
   .muscle-table td:first-child{ font-size:11.5px; }
   .muscle-table td.num, .muscle-table th:not(:first-child){ text-align:center !important; }
-  .muscle-table .grp{ padding-left:5px; }
   .muscle-table .grp{ border-left:1px solid var(--line); }
   .info-input{
     width:44px; background:transparent; border:1px solid var(--line); border-radius:6px; color:var(--ink);
@@ -1211,7 +1214,9 @@ const PLAN_REMOVED = 'QUITAR';
 // Per muscle group: what Bloque 2 programs for a week (its 4 sessions) next to what this
 // week has — the plan's 3 days as they stand (removed ones left out) plus the trainer session.
 // Also one column per day of the plan (Día 1/2/3), so the day totals live here too.
-function weekMuscleTableHtml(list, trainerCustom, labels){
+// freeDone: free exercises saved on any routine session this week ({day, name, muscle,
+// sets}); saved means done, so each counts on its day's column (if it has one) and in Semana.
+function weekMuscleTableHtml(list, trainerCustom, labels, freeDone){
   const tally = () => ({ ex: 0, series: 0 });
   const prog = {}, week = {}, trainer = {};
   const days = [...labels.keys()];
@@ -1219,8 +1224,10 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
   const add = (bag, m, series) => { (bag[m] = bag[m] || tally()); bag[m].ex++; bag[m].series += series; };
   DAY_ORDER.forEach(d=>DATA[d].strength.forEach(ex=>add(prog, ex.muscle, parseInt(ex.series,10)||1)));
   list.filter(r => r.status === 'queda' && r.assignedTo !== PLAN_REMOVED).forEach(r=>{
-    add(week, r.muscle, r.series);
-    if(byDay[r.assignedTo]) add(byDay[r.assignedTo], r.muscle, r.series);
+    // The exercise's current group, not the one saved with a plan calculated before a change.
+    const m = ((DATA[r.day] && DATA[r.day].strength[r.idx]) || r).muscle;
+    add(week, m, r.series);
+    if(byDay[r.assignedTo]) add(byDay[r.assignedTo], m, r.series);
   });
   // A trainer exercise named as in the database counts under the database's group, even if it
   // was logged under an older one (e.g. "Hombro" before the 15 groups).
@@ -1231,11 +1238,19 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
     add(week, m, series);
     add(trainer, m, series);
   });
+  (freeDone||[]).forEach(e=>{
+    const hit = DB_EXERCISES.get(e.name.trim().toLowerCase());
+    const m = (hit && hit.muscle) || e.muscle;
+    const series = (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length;
+    if(!series) return;
+    add(week, m, series);
+    if(byDay[e.day]) add(byDay[e.day], m, series);
+  });
   const muscles = [...new Set([...Object.keys(prog), ...Object.keys(week)])]
     .sort((a,b)=> muscleLabel(a).localeCompare(muscleLabel(b), 'es'));
   // Exercises and series in cells of their own: each group (Progr., Día N, Semana) is two columns.
   const pair = (t, bold) => {
-    const v = n => t ? (bold ? `<b>${n}</b>` : n) : '–';
+    const v = n => t ? (bold ? `<b>${n}</b>` : n) : '';
     return `<td class="num grp">${v(t && t.ex)}</td><td class="num">${v(t && t.series)}</td>`;
   };
   const total = bag => Object.values(bag).reduce((t,x)=>({ ex: t.ex + x.ex, series: t.series + x.series }), tally());
@@ -1245,6 +1260,7 @@ function weekMuscleTableHtml(list, trainerCustom, labels){
   return `
     <div class="ex-name" style="font-size:14px;">Programación por músculo</div>
     <table class="info-table muscle-table">
+      <colgroup><col class="mt-name">${groups.map(()=>'<col><col>').join('')}</colgroup>
       <thead>
         <tr><th></th>${groups.map(g=>`<th colspan="2" class="grp" style="text-align:center;">${g.label}</th>`).join('')}</tr>
         <tr><th>Músculo</th>${groups.map(()=>`<th class="grp" style="text-align:right;">E</th><th style="text-align:right;">S</th>`).join('')}</tr>
@@ -1341,6 +1357,12 @@ async function renderEntrenador(token){
 
   const resultEl = document.getElementById('plan-resultado');
   const savedPlan = currentBlockPlan(log);
+  // Free exercises saved on any routine session this week (Monday–Sunday).
+  const thisWeek = isoWeekKey(todayStr());
+  const freeDone = savedPlan ? (await listAllLogs())
+    .filter(l => DAY_ORDER.includes(l.day) && isoWeekKey(l.date) === thisWeek)
+    .flatMap(l => (l.custom||[]).map(c => ({ ...c, day: l.day }))) : [];
+  if(token !== renderToken) return;
   if(savedPlan){
     cachedSubstitutedDay = savedPlan.substitutedDay;
     const labels = dayLabelMap(savedPlan.substitutedDay);
@@ -1360,7 +1382,7 @@ async function renderEntrenador(token){
     function renderPlanRows(){
       const order = edited.map((ex,i)=>i).sort((a,b)=> rowRank(edited[a]) - rowRank(edited[b]) || a - b);
       filasEl.innerHTML = order.map(i=>weekPlanRowHtml(edited[i], labels, i)).join('');
-      musculosEl.innerHTML = weekMuscleTableHtml(edited, log.custom, labels);
+      musculosEl.innerHTML = weekMuscleTableHtml(edited, log.custom, labels, freeDone);
       filasEl.querySelectorAll('.plan-dest').forEach(sel=>{
         sel.addEventListener('change', ()=>{
           edited[Number(sel.dataset.i)].assignedTo = sel.value;
