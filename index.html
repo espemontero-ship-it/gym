@@ -915,11 +915,30 @@ Object.entries(typeof EXERCISE_DB !== 'undefined' ? EXERCISE_DB : {}).forEach(([
     if(!DB_EXERCISES.has(key)) DB_EXERCISES.set(key, { name: n, muscle: MUSCLES[m] ? m : null });
   });
 });
-// The database is the model for muscle groups: a routine exercise named as in it takes its group.
-ALL_DAY_ORDER.forEach(d=>DATA[d].strength.forEach(ex=>{
-  const hit = DB_EXERCISES.get(ex.name.toLowerCase());
-  if(hit && hit.muscle) ex.muscle = hit.muscle;
-}));
+// The database is the model for muscle groups everywhere in the app. A name finds its database
+// exercise ignoring case, accents, punctuation, spaces and little words ("Face pull" = "FacePull").
+const DB_FILLER_WORDS = new Set(['en','de','del','con','al','a','el','la','los','las','y']);
+function compactName(name){
+  return String(name||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')
+    .replace(/[^a-z0-9ºª]+/g,' ').trim().split(' ').filter(w => w && !DB_FILLER_WORDS.has(w)).join('');
+}
+const DB_BY_COMPACT = new Map();
+DB_EXERCISES.forEach(e=>{ const k = compactName(e.name); if(!DB_BY_COMPACT.has(k)) DB_BY_COMPACT.set(k, e); });
+// Agreed 2026-11-28 for names that don't match the database on their own.
+const MUSCLE_ALIASES = {
+  'pájaros con mancuernas':'deltoides_post',  // "Pájaros con mancuernas en banco inclinado"
+  'pec fly inverso':'deltoides_post',         // the database's "Contractora invertida"
+  'aductor en máquina':'aductores',           // "Aductor en máquina V1"
+  'curl femoral discos':'isquios'
+};
+// The muscle group to show and count for an exercise: the database's, else what was stored.
+function resolveMuscle(name, stored){
+  const alias = MUSCLE_ALIASES[String(name||'').trim().toLowerCase()];
+  if(alias) return alias;
+  const hit = DB_BY_COMPACT.get(compactName(name));
+  return (hit && hit.muscle) || stored;
+}
+ALL_DAY_ORDER.forEach(d=>DATA[d].strength.forEach(ex=>{ ex.muscle = resolveMuscle(ex.name, ex.muscle); }));
 
 function exerciseCatalog(){
   const map = new Map();
@@ -1036,7 +1055,7 @@ function wireAddExerciseForm(idPrefix, onSave, draftKey = idPrefix){
   nameEl.addEventListener('input', ()=>{
     const typed = nameEl.value.trim().toLowerCase();
     const match = [...catalog.keys()].find(n => n.toLowerCase() === typed);
-    const dbHit = DB_EXERCISES.get(typed);
+    const dbHit = DB_BY_COMPACT.get(compactName(typed));
     if(match){ muscleEl.value = catalog.get(match); muscleEl.disabled = true; }
     else if(dbHit && dbHit.muscle){ muscleEl.value = dbHit.muscle; muscleEl.disabled = true; }
     else{ muscleEl.disabled = false; }
@@ -1144,7 +1163,7 @@ function computeWeekPlan(trainerCustom){
   // On a tie — or when nothing matches by name — the day whose muscle groups overlap
   // most with the trainer's session.
   const trainerSeries = {};
-  trainerCustom.forEach(e=>{ trainerSeries[e.muscle] = (trainerSeries[e.muscle]||0) + Math.max((e.sets||[]).length, 1); });
+  trainerCustom.forEach(e=>{ const m = resolveMuscle(e.name, e.muscle); trainerSeries[m] = (trainerSeries[m]||0) + Math.max((e.sets||[]).length, 1); });
   const overlap = d => {
     const daySeries = {};
     pool.filter(p=>p.day===d).forEach(p=>{ daySeries[p.muscle] = (daySeries[p.muscle]||0) + p.series; });
@@ -1232,15 +1251,13 @@ function weekMuscleTableHtml(list, trainerCustom, labels, freeDone){
   // A trainer exercise named as in the database counts under the database's group, even if it
   // was logged under an older one (e.g. "Hombro" before the 15 groups).
   (trainerCustom||[]).forEach(e=>{
-    const hit = DB_EXERCISES.get(e.name.trim().toLowerCase());
-    const m = (hit && hit.muscle) || e.muscle;
+    const m = resolveMuscle(e.name, e.muscle);
     const series = (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length;
     add(week, m, series);
     add(trainer, m, series);
   });
   (freeDone||[]).forEach(e=>{
-    const hit = DB_EXERCISES.get(e.name.trim().toLowerCase());
-    const m = (hit && hit.muscle) || e.muscle;
+    const m = resolveMuscle(e.name, e.muscle);
     const series = (e.sets||[]).filter(s=>s && (s.kg || s.reps)).length;
     if(!series) return;
     add(week, m, series);
@@ -1286,7 +1303,7 @@ function weekPlanRowHtml(ex, labels, i){
   return `
     <div class="hist-item-block">
       <div class="hist-item" style="align-items:center;">
-        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(ex.muscle)} · ${origin}</span></span>
+        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(((DATA[ex.day] && DATA[ex.day].strength[ex.idx]) || ex).muscle)} · ${origin}</span></span>
         ${right}
       </div>
     </div>
@@ -1309,7 +1326,7 @@ async function renderEntrenador(token){
   const rows = [...grouped.values()].map(ex => `
     <div class="hist-item-block">
       <div class="hist-item">
-        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(ex.muscle)}</span></span>
+        <span class="n">${escapeAttr(ex.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(resolveMuscle(ex.name, ex.muscle))}</span></span>
         <span class="v">${fmtSets(ex.sets)}</span>
       </div>
     </div>
@@ -1479,7 +1496,7 @@ async function renderMain(){
   const customRows = (log.custom||[]).map(entry => `
     <div class="hist-item-block">
       <div class="hist-item">
-        <span class="n">${escapeAttr(entry.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(entry.muscle)}</span></span>
+        <span class="n">${escapeAttr(entry.name)} <span style="color:var(--ink-dim); font-weight:500;">· ${muscleLabel(resolveMuscle(entry.name, entry.muscle))}</span></span>
         <span class="v">${(entry.sets||[]).map(s=>`${fmtKg(s.kg)||'-'}×${s.reps||'-'}`).join(', ')}</span>
       </div>
     </div>
@@ -1698,7 +1715,7 @@ async function renderHistory(token){
       // Exercises added on the fly (trainer session, or extras like abdominales on a normal day).
       (e.custom || []).forEach(entry => {
         const it = itemFor(entry.name, origin);
-        if(!it.muscle && entry.muscle) it.muscle = muscleLabel(entry.muscle);
+        if(!it.muscle && entry.muscle) it.muscle = muscleLabel(resolveMuscle(entry.name, entry.muscle));
         it.sets.push(...(entry.sets || []));
       });
       if(e.cardio && (e.cardio.minutes || e.cardio.machine)){
