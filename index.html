@@ -1219,7 +1219,9 @@ function weekMuscleTableHtml(list, trainerCustom){
   const muscles = [...new Set([...Object.keys(prog), ...Object.keys(week)])]
     .sort((a,b)=> (order.indexOf(a)+1 || 99) - (order.indexOf(b)+1 || 99));
   const cell = t => t ? `${t.ex} · ${t.series}` : '–';
-  const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td><td class="num">${cell(prog[m])}</td><td class="num">${cell(week[m])}</td></tr>`).join('');
+  const total = bag => Object.values(bag).reduce((t,x)=>({ ex: t.ex + x.ex, series: t.series + x.series }), tally());
+  const rows = muscles.map(m=>`<tr><td>${muscleLabel(m)}</td><td class="num">${cell(prog[m])}</td><td class="num">${cell(week[m])}</td></tr>`).join('')
+    + `<tr><td><b>Total</b></td><td class="num"><b>${cell(total(prog))}</b></td><td class="num"><b>${cell(total(week))}</b></td></tr>`;
   return `
     <div class="ex-name" style="font-size:14px;">Programación por músculo</div>
     <table class="info-table">
